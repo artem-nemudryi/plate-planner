@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { useStore } from '../../store';
-import { getColor, getBgColor } from '../../utils/colors';
+import {
+  PALETTE_COUNT,
+  getVariableColor,
+  getVariableBgColor,
+  getVariableTextColor,
+  getValueColor,
+} from '../../utils/colors';
+
+const PALETTE_INDICES = Array.from({ length: PALETTE_COUNT }, (_, i) => i);
 
 export function VariablesPanel() {
   const variables = useStore((s) => s.variables);
@@ -11,6 +19,7 @@ export function VariablesPanel() {
   const addVariable = useStore((s) => s.addVariable);
   const updateVariable = useStore((s) => s.updateVariable);
   const deleteVariable = useStore((s) => s.deleteVariable);
+  const setVariableColor = useStore((s) => s.setVariableColor);
   const addValue = useStore((s) => s.addValue);
   const updateValue = useStore((s) => s.updateValue);
   const deleteValue = useStore((s) => s.deleteValue);
@@ -18,6 +27,7 @@ export function VariablesPanel() {
 
   const [editingVarId, setEditingVarId] = useState<string | null>(null);
   const [editingValId, setEditingValId] = useState<string | null>(null);
+  const [pickingColorForId, setPickingColorForId] = useState<string | null>(null);
   const [newVarName, setNewVarName] = useState('');
   const [newValueLabels, setNewValueLabels] = useState<Record<string, string>>({});
 
@@ -25,7 +35,6 @@ export function VariablesPanel() {
     if (selectedWells.length > 0) {
       assignWells(selectedWells, variableId, valueId);
     } else {
-      // Enter paint mode
       if (paintMode?.variableId === variableId && paintMode?.valueId === valueId) {
         setPaintMode(null);
       } else {
@@ -67,43 +76,54 @@ export function VariablesPanel() {
       )}
 
       {/* Variable list */}
-      {variables.map((variable, varIdx) => {
-        const varColor = getColor(variable.id, varIdx);
-        const varBgColor = getBgColor(variable.id, varIdx);
+      {variables.map((variable) => {
+        const ci = variable.colorIndex;
+        const swatchColor = getVariableColor(ci);
+        const headerBg = getVariableBgColor(ci);
+        const textColor = getVariableTextColor(ci);
+        const isPickingColor = pickingColorForId === variable.id;
+
         return (
-          <div key={variable.id} className="border border-gray-200 rounded-lg overflow-hidden">
+          <div key={variable.id} className="border rounded-lg overflow-hidden" style={{ borderColor: swatchColor + '80' }}>
             {/* Variable header */}
-            <div className="flex items-center gap-1 px-2 py-1.5 bg-gray-50 border-b border-gray-200">
-              <span
-                className="w-3 h-3 rounded-full shrink-0"
-                style={{ backgroundColor: varColor }}
+            <div
+              className="flex items-center gap-1.5 px-2 py-1.5 border-b"
+              style={{ backgroundColor: headerBg, borderColor: swatchColor + '40' }}
+            >
+              {/* Color swatch — click to open palette */}
+              <button
+                onClick={() => setPickingColorForId(isPickingColor ? null : variable.id)}
+                className="w-4 h-4 rounded-full shrink-0 ring-offset-1 transition-all hover:scale-110"
+                style={{
+                  backgroundColor: swatchColor,
+                  outline: isPickingColor ? `2px solid ${textColor}` : 'none',
+                  outlineOffset: '2px',
+                }}
+                title="Change color"
               />
+
               {editingVarId === variable.id ? (
                 <input
                   autoFocus
                   type="text"
                   defaultValue={variable.name}
-                  onBlur={(e) => {
-                    updateVariable(variable.id, e.target.value);
-                    setEditingVarId(null);
-                  }}
+                  onBlur={(e) => { updateVariable(variable.id, e.target.value); setEditingVarId(null); }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      updateVariable(variable.id, (e.target as HTMLInputElement).value);
-                      setEditingVarId(null);
-                    }
+                    if (e.key === 'Enter') { updateVariable(variable.id, (e.target as HTMLInputElement).value); setEditingVarId(null); }
                     if (e.key === 'Escape') setEditingVarId(null);
                   }}
                   className="flex-1 text-sm font-medium border border-blue-400 rounded px-1 focus:outline-none"
                 />
               ) : (
                 <span
-                  className="flex-1 text-sm font-medium text-gray-700 cursor-pointer hover:text-blue-600"
+                  className="flex-1 text-sm font-semibold cursor-pointer"
+                  style={{ color: textColor }}
                   onClick={() => setEditingVarId(variable.id)}
                 >
                   {variable.name}
                 </span>
               )}
+
               <button
                 onClick={() => deleteVariable(variable.id)}
                 className="text-gray-400 hover:text-red-500 text-xs px-1"
@@ -113,10 +133,34 @@ export function VariablesPanel() {
               </button>
             </div>
 
+            {/* Color palette picker */}
+            {isPickingColor && (
+              <div
+                className="flex flex-wrap gap-1.5 px-2 py-2 border-b"
+                style={{ backgroundColor: headerBg, borderColor: swatchColor + '40' }}
+              >
+                {PALETTE_INDICES.map((idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => { setVariableColor(variable.id, idx); setPickingColorForId(null); }}
+                    className="w-5 h-5 rounded-full transition-all hover:scale-110"
+                    style={{
+                      backgroundColor: getVariableColor(idx),
+                      outline: idx === ci ? `2px solid ${getVariableTextColor(idx)}` : 'none',
+                      outlineOffset: '2px',
+                    }}
+                    title={`Color ${idx + 1}`}
+                  />
+                ))}
+              </div>
+            )}
+
             {/* Values */}
-            <div className="p-2 space-y-1">
-              {variable.values.map((val) => {
+            <div className="p-2 space-y-1 bg-white">
+              {variable.values.map((val, valIdx) => {
                 const isPaintActive = paintMode?.variableId === variable.id && paintMode?.valueId === val.id;
+                const btnBg = getValueColor(ci, valIdx, variable.values.length);
+
                 return (
                   <div key={val.id} className="flex items-center gap-1">
                     {editingValId === val.id ? (
@@ -124,15 +168,9 @@ export function VariablesPanel() {
                         autoFocus
                         type="text"
                         defaultValue={val.label}
-                        onBlur={(e) => {
-                          updateValue(variable.id, val.id, e.target.value);
-                          setEditingValId(null);
-                        }}
+                        onBlur={(e) => { updateValue(variable.id, val.id, e.target.value); setEditingValId(null); }}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            updateValue(variable.id, val.id, (e.target as HTMLInputElement).value);
-                            setEditingValId(null);
-                          }
+                          if (e.key === 'Enter') { updateValue(variable.id, val.id, (e.target as HTMLInputElement).value); setEditingValId(null); }
                           if (e.key === 'Escape') setEditingValId(null);
                         }}
                         className="flex-1 text-sm border border-blue-400 rounded px-1 focus:outline-none"
@@ -141,36 +179,18 @@ export function VariablesPanel() {
                       <button
                         onClick={() => handleAssign(variable.id, val.id)}
                         className={`flex-1 flex items-center gap-1.5 px-2 py-1 rounded text-sm text-left transition-all
-                          ${isPaintActive
-                            ? 'ring-2 ring-blue-500 font-medium'
-                            : 'hover:opacity-90'
-                          }`}
-                        style={{
-                          backgroundColor: varBgColor,
-                          color: varColor,
-                          borderColor: varColor,
-                          border: '1.5px solid',
-                        }}
-                        title={selectedWells.length > 0 ? `Assign to ${selectedWells.length} selected wells` : 'Click to enter paint mode'}
+                          ${isPaintActive ? 'ring-2 ring-offset-1 font-semibold' : 'hover:brightness-95'}`}
+                        style={{ backgroundColor: btnBg, color: textColor }}
+                        title={selectedWells.length > 0
+                          ? `Assign to ${selectedWells.length} selected well${selectedWells.length > 1 ? 's' : ''}`
+                          : 'Click to enter paint mode'}
                       >
                         <span className="truncate flex-1">{val.label}</span>
-                        {isPaintActive && <span className="text-[10px]">🖌</span>}
+                        {isPaintActive && <span className="text-[10px] opacity-70">🖌</span>}
                       </button>
                     )}
-                    <button
-                      onClick={() => setEditingValId(val.id)}
-                      className="text-gray-400 hover:text-gray-600 text-xs px-0.5"
-                      title="Edit"
-                    >
-                      ✎
-                    </button>
-                    <button
-                      onClick={() => deleteValue(variable.id, val.id)}
-                      className="text-gray-400 hover:text-red-500 text-xs px-0.5"
-                      title="Delete value"
-                    >
-                      ✕
-                    </button>
+                    <button onClick={() => setEditingValId(val.id)} className="text-gray-400 hover:text-gray-600 text-xs px-0.5" title="Edit">✎</button>
+                    <button onClick={() => deleteValue(variable.id, val.id)} className="text-gray-400 hover:text-red-500 text-xs px-0.5" title="Delete">✕</button>
                   </div>
                 );
               })}
@@ -180,16 +200,11 @@ export function VariablesPanel() {
                 <input
                   type="text"
                   value={newValueLabels[variable.id] ?? ''}
-                  onChange={(e) =>
-                    setNewValueLabels((prev) => ({ ...prev, [variable.id]: e.target.value }))
-                  }
+                  onChange={(e) => setNewValueLabels((prev) => ({ ...prev, [variable.id]: e.target.value }))}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       const label = (newValueLabels[variable.id] ?? '').trim();
-                      if (label) {
-                        addValue(variable.id, label);
-                        setNewValueLabels((prev) => ({ ...prev, [variable.id]: '' }));
-                      }
+                      if (label) { addValue(variable.id, label); setNewValueLabels((prev) => ({ ...prev, [variable.id]: '' })); }
                     }
                   }}
                   placeholder="Add value…"
@@ -198,10 +213,7 @@ export function VariablesPanel() {
                 <button
                   onClick={() => {
                     const label = (newValueLabels[variable.id] ?? '').trim();
-                    if (label) {
-                      addValue(variable.id, label);
-                      setNewValueLabels((prev) => ({ ...prev, [variable.id]: '' }));
-                    }
+                    if (label) { addValue(variable.id, label); setNewValueLabels((prev) => ({ ...prev, [variable.id]: '' })); }
                   }}
                   className="px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 rounded"
                 >
@@ -218,18 +230,15 @@ export function VariablesPanel() {
         {selectedWells.length > 0 ? (
           <p>Click a value to assign it to {selectedWells.length} selected well{selectedWells.length > 1 ? 's' : ''}.</p>
         ) : (
-          <p>Select wells on the plate first, then click a value — or click a value to enter paint mode.</p>
+          <p>Select wells on the plate, then click a value — or click a value to enter paint mode.</p>
         )}
         {paintMode && (
-          <p className="text-blue-500">Paint mode: click/drag wells to apply. Click value again to exit.</p>
+          <p className="text-blue-500">Paint mode: click/drag wells to apply. Click value again or Esc to exit.</p>
         )}
       </div>
 
-      {/* Clear all wells button */}
       <button
-        onClick={() => {
-          if (confirm('Clear all well assignments?')) clearAllWells();
-        }}
+        onClick={() => { if (confirm('Clear all well assignments?')) clearAllWells(); }}
         className="w-full text-xs text-gray-400 hover:text-red-500 py-1 border border-gray-200 rounded hover:border-red-300 transition-colors"
       >
         Clear all wells

@@ -1,18 +1,22 @@
+import { useMemo } from 'react';
 import { useStore } from '../../store';
-import { ROWS, COLS, ALL_WELL_IDS } from '../../utils/wells';
-import { getColor } from '../../utils/colors';
+import { getPlateLayout } from '../../utils/wells';
+import { getVariableColor, getValueColor, getVariableTextColor } from '../../utils/colors';
+
 
 export function PrintView() {
   const projectMeta = useStore((s) => s.projectMeta);
   const wells = useStore((s) => s.wells);
   const variables = useStore((s) => s.variables);
+  const plateFormat = useStore((s) => s.plateFormat);
 
-  // Build value lookup maps
+  const { rows, cols, wellIds } = useMemo(() => getPlateLayout(plateFormat), [plateFormat]);
+
   const valueMaps = new Map(
     variables.map((v) => [v.id, new Map(v.values.map((val) => [val.id, val.label]))])
   );
 
-  const assignedCount = ALL_WELL_IDS.filter(
+  const assignedCount = wellIds.filter(
     (id) => Object.keys(wells[id]?.values ?? {}).length > 0,
   ).length;
   const today = new Date().toISOString().slice(0, 10);
@@ -38,9 +42,7 @@ export function PrintView() {
         {projectMeta.description && (
           <div className="text-xs text-gray-600 mt-1">{projectMeta.description}</div>
         )}
-        <div className="text-xs text-gray-500 mt-1">
-          Wells assigned: {assignedCount} / 96
-        </div>
+        <div className="text-xs text-gray-500 mt-1">Format: {plateFormat}-well · Wells assigned: {assignedCount} / {wellIds.length}</div>
       </div>
 
       {/* Plate map */}
@@ -50,7 +52,7 @@ export function PrintView() {
           <thead>
             <tr>
               <th className="w-4 p-0.5"></th>
-              {COLS.map((col) => (
+              {cols.map((col) => (
                 <th key={col} className="p-0.5 text-center font-bold text-gray-500 border border-gray-200">
                   {col}
                 </th>
@@ -58,13 +60,15 @@ export function PrintView() {
             </tr>
           </thead>
           <tbody>
-            {ROWS.map((row) => (
+            {rows.map((row) => (
               <tr key={row}>
                 <td className="p-0.5 text-center font-bold text-gray-500">{row}</td>
-                {COLS.map((col) => {
+                {cols.map((col) => {
                   const wellId = `${row}${col}`;
                   const w = wells[wellId];
-                  const assignedVars = variables.filter((v) => w?.values?.[v.id]);
+                  // Keep original variable index for correct color
+                  const assignedVars = variables
+                    .filter((v) => w?.values?.[v.id]);
 
                   return (
                     <td
@@ -74,8 +78,9 @@ export function PrintView() {
                     >
                       {assignedVars.length > 0 ? (
                         <div className="flex flex-col h-full">
-                          {assignedVars.map((v, idx) => {
+                          {assignedVars.map((v) => {
                             const valueId = w.values[v.id];
+                            const valIdx = v.values.findIndex((val) => val.id === valueId);
                             const label = valueMaps.get(v.id)?.get(valueId) ?? '';
                             return (
                               <div
@@ -83,8 +88,8 @@ export function PrintView() {
                                 className="flex items-center justify-center overflow-hidden px-0.5"
                                 style={{
                                   flex: 1,
-                                  backgroundColor: getColor(v.id, idx),
-                                  color: 'white',
+                                  backgroundColor: getValueColor(v.colorIndex, valIdx, v.values.length),
+                                  color: getVariableTextColor(v.colorIndex),
                                   fontSize: '6px',
                                   lineHeight: '1',
                                 }}
@@ -109,16 +114,29 @@ export function PrintView() {
         <div>
           <h2 className="text-sm font-bold mb-2">Variable Legend</h2>
           <div className="space-y-2">
-            {variables.map((v, idx) => (
+            {variables.map((v) => (
               <div key={v.id} className="flex items-start gap-2">
                 <span
                   className="inline-block w-3 h-3 rounded-sm mt-0.5 shrink-0"
-                  style={{ backgroundColor: getColor(v.id, idx) }}
+                  style={{ backgroundColor: getVariableColor(v.colorIndex) }}
                 />
                 <div>
-                  <span className="font-medium text-xs">{v.name}: </span>
-                  <span className="text-xs text-gray-600">
-                    {v.values.map((val) => val.label).join(', ')}
+                  <span className="font-semibold text-xs" style={{ color: getVariableTextColor(v.colorIndex) }}>
+                    {v.name}:{' '}
+                  </span>
+                  <span className="inline-flex flex-wrap gap-1">
+                    {v.values.map((val, valIdx) => (
+                      <span
+                        key={val.id}
+                        className="text-[10px] px-1 rounded"
+                        style={{
+                          backgroundColor: getValueColor(v.colorIndex, valIdx, v.values.length),
+                          color: getVariableTextColor(v.colorIndex),
+                        }}
+                      >
+                        {val.label}
+                      </span>
+                    ))}
                   </span>
                 </div>
               </div>

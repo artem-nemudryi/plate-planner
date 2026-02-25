@@ -1,11 +1,24 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { v4 as uuidv4 } from 'uuid';
-import type { Variable, VariableValue, WellAssignment, Project, ProjectMeta } from './types';
-import { ALL_WELL_IDS } from './utils/wells';
+import type { Variable, VariableValue, WellAssignment, WellValues, Project, ProjectMeta } from './types';
+import { type PlateFormat, getPlateLayout, rowIndex, colIndex } from './utils/wells';
+import { PALETTE_COUNT } from './utils/colors';
+
+interface ClipboardEntry {
+  rowOffset: number;
+  colOffset: number;
+  values: WellValues;
+}
+
+interface Clipboard {
+  entries: ClipboardEntry[];
+  sourceWellIds: string[];
+}
 
 export type PaintMode = { variableId: string; valueId: string } | null;
 export type SidebarTab = 'variables' | 'dilution' | 'export';
+export type { PlateFormat };
 
 interface WellSnapshot {
   wells: Record<string, WellAssignment>;
@@ -16,11 +29,13 @@ interface AppState {
   variables: Variable[];
   wells: Record<string, WellAssignment>;
   projectMeta: ProjectMeta;
+  plateFormat: PlateFormat;
 
   // UI
   selectedWells: string[];
   activeTab: SidebarTab;
   paintMode: PaintMode;
+  clipboard: Clipboard | null;
 
   // History
   history: { past: WellSnapshot[]; future: WellSnapshot[] };
@@ -32,6 +47,7 @@ interface AppState {
   addVariable: (name: string) => void;
   updateVariable: (id: string, name: string) => void;
   deleteVariable: (id: string) => void;
+  setVariableColor: (id: string, colorIndex: number) => void;
 
   // Value CRUD
   addValue: (variableId: string, label: string) => void;
@@ -54,6 +70,11 @@ interface AppState {
   // UI actions
   setActiveTab: (tab: SidebarTab) => void;
   setPaintMode: (mode: PaintMode) => void;
+  setPlateFormat: (format: PlateFormat) => void;
+
+  // Copy / paste
+  copyWells: (wellIds: string[]) => void;
+  pasteWells: () => void;
 
   // History
   undo: () => void;
@@ -65,9 +86,9 @@ interface AppState {
   getProject: () => Project;
 }
 
-function emptyWells(): Record<string, WellAssignment> {
+function emptyWells(wellIds: string[]): Record<string, WellAssignment> {
   const wells: Record<string, WellAssignment> = {};
-  for (const id of ALL_WELL_IDS) {
+  for (const id of wellIds) {
     wells[id] = { wellId: id, values: {} };
   }
   return wells;
@@ -78,29 +99,53 @@ export const useStore = create<AppState>()(
     (set, get) => ({
       // Initial state
       variables: [],
-      wells: emptyWells(),
+      wells: emptyWells(getPlateLayout(96).wellIds),
       projectMeta: { projectName: '', experimentName: '', operator: '', description: '' },
+      plateFormat: 96 as PlateFormat,
       selectedWells: [],
       activeTab: 'variables',
       paintMode: null,
+      clipboard: null,
       history: { past: [], future: [] },
 
       // Project metadata
       setProjectMeta: (meta) =>
         set((s) => ({ projectMeta: { ...s.projectMeta, ...meta } })),
 
+      // Plate format
+      setPlateFormat: (format) => {
+        const { wellIds } = getPlateLayout(format);
+        set({
+          plateFormat: format,
+          wells: emptyWells(wellIds),
+          selectedWells: [],
+          clipboard: null,
+          history: { past: [], future: [] },
+        });
+      },
+
       // Variable CRUD
       addVariable: (name) =>
-        set((s) => ({ variables: [...s.variables, { id: uuidv4(), name, values: [] }] })),
+        set((s) => {
+          const usedIndices = new Set(s.variables.map((v) => v.colorIndex));
+          let colorIndex = 0;
+          while (usedIndices.has(colorIndex) && colorIndex < PALETTE_COUNT) colorIndex++;
+          if (colorIndex >= PALETTE_COUNT) colorIndex = s.variables.length % PALETTE_COUNT;
+          return { variables: [...s.variables, { id: uuidv4(), name, colorIndex, values: [] }] };
+        }),
       updateVariable: (id, name) =>
         set((s) => ({
           variables: s.variables.map((v) => (v.id === id ? { ...v, name } : v)),
         })),
+      setVariableColor: (id, colorIndex) =>
+        set((s) => ({
+          variables: s.variables.map((v) => (v.id === id ? { ...v, colorIndex } : v)),
+        })),
       deleteVariable: (id) =>
         set((s) => {
-          // Remove this variable from all well assignments
+          const { wellIds } = getPlateLayout(s.plateFormat);
           const wells = { ...s.wells };
-          for (const wellId of ALL_WELL_IDS) {
+          for (const wellId of wellIds) {
             if (wellId in wells && id in wells[wellId].values) {
               const values = { ...wells[wellId].values };
               delete values[id];
@@ -137,9 +182,9 @@ export const useStore = create<AppState>()(
         })),
       deleteValue: (variableId, valueId) =>
         set((s) => {
-          // Remove this value from all well assignments for this variable
+          const { wellIds } = getPlateLayout(s.plateFormat);
           const wells = { ...s.wells };
-          for (const wellId of ALL_WELL_IDS) {
+          for (const wellId of wellIds) {
             if (wells[wellId].values[variableId] === valueId) {
               const values = { ...wells[wellId].values };
               delete values[variableId];
@@ -195,18 +240,19 @@ export const useStore = create<AppState>()(
       },
       clearAllWells: () => {
         get().pushHistory();
-        set(() => ({ wells: emptyWells() }));
+        set((s) => ({ wells: emptyWells(getPlateLayout(s.plateFormat).wellIds) }));
       },
       fillRow: (wellId) => {
         const s = get();
         const src = s.wells[wellId];
         if (!src) return;
+        const { wellIds } = getPlateLayout(s.plateFormat);
         const row = wellId.charAt(0);
-        const wellIds = ALL_WELL_IDS.filter((id) => id.charAt(0) === row);
+        const rowWellIds = wellIds.filter((id) => id.charAt(0) === row);
         s.pushHistory();
         set((state) => {
           const wells = { ...state.wells };
-          for (const wid of wellIds) {
+          for (const wid of rowWellIds) {
             wells[wid] = { ...wells[wid], values: { ...src.values } };
           }
           return { wells };
@@ -216,12 +262,13 @@ export const useStore = create<AppState>()(
         const s = get();
         const src = s.wells[wellId];
         if (!src) return;
+        const { wellIds } = getPlateLayout(s.plateFormat);
         const col = wellId.slice(1);
-        const wellIds = ALL_WELL_IDS.filter((id) => id.slice(1) === col);
+        const colWellIds = wellIds.filter((id) => id.slice(1) === col);
         s.pushHistory();
         set((state) => {
           const wells = { ...state.wells };
-          for (const wid of wellIds) {
+          for (const wid of colWellIds) {
             wells[wid] = { ...wells[wid], values: { ...src.values } };
           }
           return { wells };
@@ -242,13 +289,14 @@ export const useStore = create<AppState>()(
         }),
       selectRange: (wellId) =>
         set((s) => {
+          const { wellIds } = getPlateLayout(s.plateFormat);
           if (s.selectedWells.length === 0) return { selectedWells: [wellId] };
           const last = s.selectedWells[s.selectedWells.length - 1];
-          const lastIdx = ALL_WELL_IDS.indexOf(last);
-          const curIdx = ALL_WELL_IDS.indexOf(wellId);
+          const lastIdx = wellIds.indexOf(last);
+          const curIdx = wellIds.indexOf(wellId);
           const start = Math.min(lastIdx, curIdx);
           const end = Math.max(lastIdx, curIdx);
-          const range = ALL_WELL_IDS.slice(start, end + 1);
+          const range = wellIds.slice(start, end + 1);
           const combined = new Set([...s.selectedWells, ...range]);
           return { selectedWells: [...combined] };
         }),
@@ -257,6 +305,42 @@ export const useStore = create<AppState>()(
       // UI
       setActiveTab: (tab) => set({ activeTab: tab }),
       setPaintMode: (mode) => set({ paintMode: mode }),
+
+      // Copy / paste
+      copyWells: (wellIds) =>
+        set((s) => {
+          if (wellIds.length === 0) return s;
+          const minRow = Math.min(...wellIds.map(rowIndex));
+          const minCol = Math.min(...wellIds.map(colIndex));
+          const entries: ClipboardEntry[] = wellIds.map((id) => ({
+            rowOffset: rowIndex(id) - minRow,
+            colOffset: colIndex(id) - minCol,
+            values: { ...s.wells[id].values },
+          }));
+          return { clipboard: { entries, sourceWellIds: [...wellIds] } };
+        }),
+      pasteWells: () => {
+        const s = get();
+        if (!s.clipboard || s.selectedWells.length === 0) return;
+        const anchorRow = Math.min(...s.selectedWells.map(rowIndex));
+        const anchorCol = Math.min(...s.selectedWells.map(colIndex));
+        s.pushHistory();
+        set((state) => {
+          const { rows, cols } = getPlateLayout(state.plateFormat);
+          const wells = { ...state.wells };
+          for (const entry of state.clipboard!.entries) {
+            const r = anchorRow + entry.rowOffset;
+            const c = anchorCol + entry.colOffset;
+            if (r < 0 || r >= rows.length || c < 0 || c >= cols.length) continue;
+            const targetId = `${rows[r]}${cols[c]}`;
+            wells[targetId] = {
+              ...wells[targetId],
+              values: { ...wells[targetId].values, ...entry.values },
+            };
+          }
+          return { wells };
+        });
+      },
 
       // History
       pushHistory: () =>
@@ -292,27 +376,40 @@ export const useStore = create<AppState>()(
         }),
 
       // Project
-      loadProject: (project) =>
+      loadProject: (project) => {
+        const format = (project.plateFormat ?? 96) as PlateFormat;
+        const { wellIds } = getPlateLayout(format);
+        const wells = emptyWells(wellIds);
+        for (const id of wellIds) {
+          if (project.wells[id]) wells[id] = project.wells[id];
+        }
         set({
           variables: project.variables,
-          wells: project.wells,
+          wells,
           projectMeta: project.meta ?? { projectName: '', experimentName: '', operator: '', description: '' },
-        }),
+          plateFormat: format,
+          selectedWells: [],
+          clipboard: null,
+          history: { past: [], future: [] },
+        });
+      },
       getProject: (): Project => {
         const s = get();
         return {
           meta: s.projectMeta,
           variables: s.variables,
           wells: s.wells,
+          plateFormat: s.plateFormat,
         };
       },
     }),
     {
-      name: 'plate-planner-storage-v1',
+      name: 'plate-planner-storage-v2',
       partialize: (state) => ({
         variables: state.variables,
         wells: state.wells,
         projectMeta: state.projectMeta,
+        plateFormat: state.plateFormat,
       }),
     },
   ),

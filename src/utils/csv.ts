@@ -1,5 +1,5 @@
 import type { WellAssignment, Variable } from '../types';
-import { ALL_WELL_IDS, parseWellId } from './wells';
+import { parseWellId } from './wells';
 
 /** Escape a CSV field */
 function csvEscape(str: string): string {
@@ -13,6 +13,7 @@ function csvEscape(str: string): string {
 export function exportPlateMapCSV(
   wells: Record<string, WellAssignment>,
   variables: Variable[],
+  wellIds: string[],
 ): string {
   // Build value lookup maps
   const valueMaps = new Map<string, Map<string, string>>();
@@ -24,7 +25,7 @@ export function exportPlateMapCSV(
   const header = ['Well', 'Row', 'Col', ...variables.map((v) => csvEscape(v.name))].join(',');
   const rows = [header];
 
-  for (const wellId of ALL_WELL_IDS) {
+  for (const wellId of wellIds) {
     const { row, col } = parseWellId(wellId);
     const w = wells[wellId];
     const varCols = variables.map((v) => {

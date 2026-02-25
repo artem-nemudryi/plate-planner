@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { ROWS, COLS, ALL_WELL_IDS, getWellsInRect } from '../../utils/wells';
+import { PLATE_FORMATS, getPlateLayout, getWellsInRect } from '../../utils/wells';
 import { useStore } from '../../store';
 import { WellCell } from './WellCell';
 import { ContextMenu } from '../shared/ContextMenu';
@@ -15,6 +15,16 @@ export function PlateGrid() {
   const fillColumn = useStore((s) => s.fillColumn);
   const paintMode = useStore((s) => s.paintMode);
   const assignWells = useStore((s) => s.assignWells);
+  const clipboard = useStore((s) => s.clipboard);
+  const plateFormat = useStore((s) => s.plateFormat);
+  const setPlateFormat = useStore((s) => s.setPlateFormat);
+
+  const { rows, cols, wellIds } = useMemo(() => getPlateLayout(plateFormat), [plateFormat]);
+
+  const copiedWellSet = useMemo(
+    () => new Set(clipboard?.sourceWellIds ?? []),
+    [clipboard],
+  );
 
   const [dragStart, setDragStart] = useState<string | null>(null);
   const [dragEnd, setDragEnd] = useState<string | null>(null);
@@ -77,16 +87,39 @@ export function PlateGrid() {
     [],
   );
 
-  const assignedCount = ALL_WELL_IDS.filter(
+  const assignedCount = wellIds.filter(
     (id) => Object.keys(wells[id]?.values ?? {}).length > 0,
   ).length;
 
   return (
-    <div className="flex flex-col gap-1" onMouseUp={handleMouseUp}>
+    <div className="flex flex-col gap-1" onMouseUp={handleMouseUp} onClick={(e) => e.stopPropagation()}>
+      {/* Format selector */}
+      <div className="flex items-center gap-1 mb-1">
+        <span className="text-xs text-gray-500 mr-1">Format:</span>
+        {PLATE_FORMATS.map((fmt) => (
+          <button
+            key={fmt}
+            onClick={() => {
+              if (fmt !== plateFormat && !confirm(`Switch to ${fmt}-well plate? This will clear all well assignments.`)) return;
+              setPlateFormat(fmt);
+            }}
+            className={`text-xs px-2 py-0.5 rounded border transition-colors ${
+              plateFormat === fmt
+                ? 'bg-blue-50 border-blue-400 text-blue-700 font-medium'
+                : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            {fmt}-well
+          </button>
+        ))}
+      </div>
+
+      {/* Plate border */}
+      <div className="border-2 border-gray-300 rounded-lg p-3 bg-white inline-block">
       {/* Column headers */}
-      <div className="grid gap-0.5" style={{ gridTemplateColumns: `2rem repeat(${COLS.length}, 1fr)` }}>
+      <div className="grid gap-0.5" style={{ gridTemplateColumns: `2rem repeat(${cols.length}, 1fr)` }}>
         <div />
-        {COLS.map((col) => (
+        {cols.map((col) => (
           <div key={col} className="text-center text-xs font-bold text-gray-500">
             {col}
           </div>
@@ -94,16 +127,16 @@ export function PlateGrid() {
       </div>
 
       {/* Grid rows */}
-      {ROWS.map((row) => (
+      {rows.map((row) => (
         <div
           key={row}
           className="grid gap-0.5"
-          style={{ gridTemplateColumns: `2rem repeat(${COLS.length}, 1fr)` }}
+          style={{ gridTemplateColumns: `2rem repeat(${cols.length}, 1fr)` }}
         >
           <div className="flex items-center justify-center text-xs font-bold text-gray-500">
             {row}
           </div>
-          {COLS.map((col) => {
+          {cols.map((col) => {
             const wellId = `${row}${col}`;
             return (
               <WellCell
@@ -113,6 +146,7 @@ export function PlateGrid() {
                 variables={variables}
                 isSelected={selectedWells.includes(wellId)}
                 isInDragRect={dragRectWells.has(wellId)}
+                isCopied={copiedWellSet.has(wellId)}
                 onMouseDown={(e) => handleMouseDown(wellId, e)}
                 onMouseEnter={(e) => handleMouseEnter(wellId, e)}
                 onContextMenu={(e) => handleContextMenu(wellId, e)}
@@ -121,13 +155,17 @@ export function PlateGrid() {
           })}
         </div>
       ))}
+      </div>{/* /plate border */}
 
       {/* Stats */}
       <div className="flex gap-4 mt-2 text-xs text-gray-500">
-        <span>Assigned: {assignedCount} / 96</span>
+        <span>Assigned: {assignedCount} / {wellIds.length}</span>
         {selectedWells.length > 0 && <span>Selected: {selectedWells.length}</span>}
-        {paintMode && (
-          <span className="text-blue-600 font-medium">Paint mode active — click or drag wells</span>
+        {paintMode && <span className="text-blue-600 font-medium">Paint mode active — click or drag wells</span>}
+        {clipboard && !paintMode && (
+          <span className="text-blue-500">
+            {clipboard.sourceWellIds.length} well{clipboard.sourceWellIds.length > 1 ? 's' : ''} in clipboard — select target &amp; Ctrl+V to paste
+          </span>
         )}
       </div>
 

@@ -22,7 +22,8 @@ export function DilutionPanel() {
     const result: string[] = [];
     let current = start;
     for (let i = 0; i < n; i++) {
-      const formatted = current >= 1 ? current.toPrecision(3).replace(/\.?0+$/, '') : current.toPrecision(2);
+      const str = current.toPrecision(current >= 1 ? 3 : 2);
+      const formatted = str.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
       result.push(`${formatted} ${unit}`);
       current = current / f;
     }

@@ -6,6 +6,7 @@ export interface VariableValue {
 export interface Variable {
   id: string;
   name: string;
+  colorIndex: number;
   values: VariableValue[];
 }
 
@@ -28,4 +29,5 @@ export interface Project {
   meta: ProjectMeta;
   variables: Variable[];
   wells: Record<string, WellAssignment>;
+  plateFormat?: number;
 }

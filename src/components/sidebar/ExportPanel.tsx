@@ -2,11 +2,13 @@ import { useRef } from 'react';
 import { useStore } from '../../store';
 import { exportPlateMapCSV, downloadCSV } from '../../utils/csv';
 import { downloadFile } from '../../utils/export';
+import { getPlateLayout } from '../../utils/wells';
 
 export function ExportPanel() {
   const variables = useStore((s) => s.variables);
   const wells = useStore((s) => s.wells);
   const projectMeta = useStore((s) => s.projectMeta);
+  const plateFormat = useStore((s) => s.plateFormat);
   const loadProject = useStore((s) => s.loadProject);
   const getProject = useStore((s) => s.getProject);
   const clearAllWells = useStore((s) => s.clearAllWells);
@@ -15,7 +17,8 @@ export function ExportPanel() {
   const today = new Date().toISOString().slice(0, 10);
 
   const handleExportPlateMap = () => {
-    const csv = exportPlateMapCSV(wells, variables);
+    const { wellIds } = getPlateLayout(plateFormat);
+    const csv = exportPlateMapCSV(wells, variables, wellIds);
     downloadCSV(csv, `plate-map-${today}.csv`);
   };
 

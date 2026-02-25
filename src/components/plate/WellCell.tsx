@@ -1,5 +1,5 @@
 import type { WellAssignment, Variable } from '../../types';
-import { getColor } from '../../utils/colors';
+import { getValueColor, getVariableTextColor } from '../../utils/colors';
 
 interface WellCellProps {
   wellId: string;
@@ -7,24 +7,25 @@ interface WellCellProps {
   variables: Variable[];
   isSelected: boolean;
   isInDragRect: boolean;
+  isCopied: boolean;
   onMouseDown: (e: React.MouseEvent) => void;
   onMouseEnter: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
 }
 
 export function WellCell({
-  wellId, assignment, variables, isSelected, isInDragRect,
+  wellId, assignment, variables, isSelected, isInDragRect, isCopied,
   onMouseDown, onMouseEnter, onContextMenu,
 }: WellCellProps) {
-  // Collect assigned strips: variable + value for each variable that has an assignment
   const strips = variables
-    .map((v, idx) => {
+    .map((v) => {
       const valueId = assignment.values[v.id];
       if (!valueId) return null;
-      const valueLabel = v.values.find((val) => val.id === valueId)?.label ?? '';
-      return { variableId: v.id, variableIndex: idx, label: valueLabel };
+      const valueIdx = v.values.findIndex((val) => val.id === valueId);
+      const label = v.values[valueIdx]?.label ?? '';
+      return { variableId: v.id, colorIndex: v.colorIndex, valueIdx, totalValues: v.values.length, label };
     })
-    .filter(Boolean) as { variableId: string; variableIndex: number; label: string }[];
+    .filter(Boolean) as { variableId: string; colorIndex: number; valueIdx: number; totalValues: number; label: string }[];
 
   const isEmpty = strips.length === 0;
 
@@ -34,12 +35,13 @@ export function WellCell({
       onMouseEnter={onMouseEnter}
       onContextMenu={onContextMenu}
       className={`
-        relative w-full aspect-square rounded-md text-[9px] leading-tight
+        relative w-full aspect-square rounded-full text-[9px] leading-tight
         flex flex-col cursor-pointer
         transition-all duration-100 select-none overflow-hidden
         border-2
         ${isInDragRect ? 'ring-2 ring-blue-400' : ''}
         ${isSelected ? 'ring-2 ring-blue-500 ring-offset-1' : ''}
+        ${isCopied && !isSelected ? 'ring-2 ring-blue-300 ring-offset-1 ring-dashed' : ''}
         ${isEmpty ? 'bg-gray-50 border-gray-200 hover:bg-gray-100 items-center justify-center' : 'border-transparent'}
       `}
     >
@@ -52,10 +54,13 @@ export function WellCell({
             className="flex items-center justify-center w-full overflow-hidden px-0.5"
             style={{
               height: `${100 / strips.length}%`,
-              backgroundColor: getColor(strip.variableId, strip.variableIndex),
+              backgroundColor: getValueColor(strip.colorIndex, strip.valueIdx, strip.totalValues),
             }}
           >
-            <span className="text-white font-medium truncate text-[8px] leading-none">
+            <span
+              className="font-medium truncate text-[8px] leading-none"
+              style={{ color: getVariableTextColor(strip.colorIndex) }}
+            >
               {strip.label}
             </span>
           </div>

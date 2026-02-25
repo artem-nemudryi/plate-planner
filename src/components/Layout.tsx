@@ -9,23 +9,32 @@ export function Layout() {
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
   const setPaintMode = useStore((s) => s.setPaintMode);
+  const copyWells = useStore((s) => s.copyWells);
+  const pasteWells = useStore((s) => s.pasteWells);
+  const selectedWells = useStore((s) => s.selectedWells);
+  const clipboard = useStore((s) => s.clipboard);
   const projectMeta = useStore((s) => s.projectMeta);
   const setProjectMeta = useStore((s) => s.setProjectMeta);
 
   // Keyboard shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      // Undo: Ctrl+Z / Cmd+Z
+      // Skip if focus is inside a text input
+      const tag = (e.target as HTMLElement).tagName;
+      const isEditing = tag === 'INPUT' || tag === 'TEXTAREA';
+
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        undo();
+        e.preventDefault(); undo();
       }
-      // Redo: Ctrl+Shift+Z / Cmd+Shift+Z
       if ((e.ctrlKey || e.metaKey) && e.key === 'z' && e.shiftKey) {
-        e.preventDefault();
-        redo();
+        e.preventDefault(); redo();
       }
-      // Escape: clear selection and paint mode
+      if ((e.ctrlKey || e.metaKey) && e.key === 'c' && !isEditing) {
+        e.preventDefault(); copyWells(selectedWells);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'v' && !isEditing) {
+        e.preventDefault(); pasteWells();
+      }
       if (e.key === 'Escape') {
         clearSelection();
         setPaintMode(null);
@@ -33,7 +42,7 @@ export function Layout() {
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, clearSelection, setPaintMode]);
+  }, [undo, redo, clearSelection, setPaintMode, copyWells, pasteWells, selectedWells]);
 
   return (
     <>
@@ -75,13 +84,19 @@ export function Layout() {
             <div className="flex items-center gap-3 text-xs text-gray-500 ml-4 shrink-0">
               <span>Ctrl+Z: Undo</span>
               <span>Ctrl+Shift+Z: Redo</span>
-              <span>Shift+Click: Range</span>
+              <span>Ctrl+C: Copy</span>
+              <span>Ctrl+V: Paste</span>
               <span>Esc: Clear</span>
+              {clipboard && (
+                <span className="text-blue-500 font-medium">
+                  {clipboard.sourceWellIds.length} well{clipboard.sourceWellIds.length > 1 ? 's' : ''} copied
+                </span>
+              )}
             </div>
           </header>
 
           {/* Plate area */}
-          <div className="flex-1 overflow-auto p-6">
+          <div className="flex-1 overflow-auto p-6" onClick={() => clearSelection()}>
             <div className="max-w-4xl mx-auto">
               <PlateGrid />
             </div>
