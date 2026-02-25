@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { useStore } from '../../store';
-import { exportPlateMapCSV, exportMastermixCSV, downloadCSV } from '../../utils/csv';
+import { exportPlateMapCSV, exportMastermixCSV, generateQuantStudioCSV, downloadCSV } from '../../utils/csv';
 import { computeMastermix } from '../../utils/calculations';
 import { generateLabRecord, generateLabRecordTSV, downloadFile } from '../../utils/export';
 
@@ -38,6 +38,11 @@ export function ExportPanel() {
   const handleExportMastermix = () => {
     const csv = exportMastermixCSV(mastermixResults);
     downloadCSV(csv, 'mastermix.csv');
+  };
+
+  const handleExportQuantStudio = () => {
+    const csv = generateQuantStudioCSV(wells, primers, samples);
+    downloadCSV(csv, 'sample-setup.txt');
   };
 
   const handleSaveProject = () => {
@@ -104,6 +109,12 @@ export function ExportPanel() {
           className="bg-green-500 text-white text-sm px-3 py-1.5 rounded hover:bg-green-600 text-left disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Download Mastermix CSV
+        </button>
+        <button
+          onClick={handleExportQuantStudio}
+          className="bg-green-500 text-white text-sm px-3 py-1.5 rounded hover:bg-green-600 text-left"
+        >
+          Download QuantStudio Sample Setup
         </button>
       </div>
 
