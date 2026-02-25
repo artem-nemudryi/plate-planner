@@ -8,6 +8,7 @@ export function Layout() {
   const clearSelection = useStore((s) => s.clearSelection);
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
+  const setPaintMode = useStore((s) => s.setPaintMode);
   const projectMeta = useStore((s) => s.projectMeta);
   const setProjectMeta = useStore((s) => s.setProjectMeta);
 
@@ -24,14 +25,15 @@ export function Layout() {
         e.preventDefault();
         redo();
       }
-      // Escape: clear selection
+      // Escape: clear selection and paint mode
       if (e.key === 'Escape') {
         clearSelection();
+        setPaintMode(null);
       }
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, clearSelection]);
+  }, [undo, redo, clearSelection, setPaintMode]);
 
   return (
     <>

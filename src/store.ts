@@ -1,11 +1,11 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { v4 as uuidv4 } from 'uuid';
-import type { PrimerPair, Sample, ReactionSetup, WellAssignment, Project, ProjectMeta } from './types';
+import type { Variable, VariableValue, WellAssignment, Project, ProjectMeta } from './types';
 import { ALL_WELL_IDS } from './utils/wells';
 
-export type PaintMode = { type: 'primer' | 'sample'; id: string } | null;
-export type SidebarTab = 'primers' | 'samples' | 'setups' | 'calculate' | 'export';
+export type PaintMode = { variableId: string; valueId: string } | null;
+export type SidebarTab = 'variables' | 'dilution' | 'export';
 
 interface WellSnapshot {
   wells: Record<string, WellAssignment>;
@@ -13,19 +13,14 @@ interface WellSnapshot {
 
 interface AppState {
   // Data
-  primerPairs: PrimerPair[];
-  samples: Sample[];
-  reactionSetups: ReactionSetup[];
+  variables: Variable[];
   wells: Record<string, WellAssignment>;
-  defaultSetupId: string | null;
-  extraReactions: number;
   projectMeta: ProjectMeta;
 
   // UI
   selectedWells: string[];
   activeTab: SidebarTab;
   paintMode: PaintMode;
-  seeded: boolean;
 
   // History
   history: { past: WellSnapshot[]; future: WellSnapshot[] };
@@ -33,29 +28,19 @@ interface AppState {
   // Project metadata
   setProjectMeta: (meta: Partial<ProjectMeta>) => void;
 
-  // Primer CRUD
-  addPrimerPair: (p: Omit<PrimerPair, 'id'>) => void;
-  updatePrimerPair: (id: string, p: Partial<PrimerPair>) => void;
-  deletePrimerPair: (id: string) => void;
-  clearAllPrimers: () => void;
+  // Variable CRUD
+  addVariable: (name: string) => void;
+  updateVariable: (id: string, name: string) => void;
+  deleteVariable: (id: string) => void;
 
-  // Sample CRUD
-  addSample: (s: Omit<Sample, 'id'>) => void;
-  updateSample: (id: string, s: Partial<Sample>) => void;
-  deleteSample: (id: string) => void;
-  clearAllSamples: () => void;
-
-  // Setup CRUD
-  addReactionSetup: (s: Omit<ReactionSetup, 'id'>) => void;
-  updateReactionSetup: (id: string, s: Partial<ReactionSetup>) => void;
-  deleteReactionSetup: (id: string) => void;
-  duplicateReactionSetup: (id: string) => void;
-  toggleFavoriteSetup: (id: string) => void;
+  // Value CRUD
+  addValue: (variableId: string, label: string) => void;
+  updateValue: (variableId: string, valueId: string, label: string) => void;
+  deleteValue: (variableId: string, valueId: string) => void;
 
   // Well operations
-  assignWell: (wellId: string, assignment: Partial<WellAssignment>) => void;
-  assignWells: (wellIds: string[], assignment: Partial<WellAssignment>) => void;
-  clearWell: (wellId: string) => void;
+  assignWells: (wellIds: string[], variableId: string, valueId: string) => void;
+  clearWellVariable: (wellId: string, variableId: string) => void;
   clearWells: (wellIds: string[]) => void;
   clearAllWells: () => void;
   fillRow: (wellId: string) => void;
@@ -69,8 +54,6 @@ interface AppState {
   // UI actions
   setActiveTab: (tab: SidebarTab) => void;
   setPaintMode: (mode: PaintMode) => void;
-  setExtraReactions: (n: number) => void;
-  setDefaultSetupId: (id: string | null) => void;
 
   // History
   undo: () => void;
@@ -80,13 +63,12 @@ interface AppState {
   // Project
   loadProject: (project: Project) => void;
   getProject: () => Project;
-  markSeeded: () => void;
 }
 
 function emptyWells(): Record<string, WellAssignment> {
   const wells: Record<string, WellAssignment> = {};
   for (const id of ALL_WELL_IDS) {
-    wells[id] = { wellId: id, primerPairId: null, sampleId: null, setupId: null };
+    wells[id] = { wellId: id, values: {} };
   }
   return wells;
 }
@@ -94,159 +76,119 @@ function emptyWells(): Record<string, WellAssignment> {
 export const useStore = create<AppState>()(
   persist(
     (set, get) => ({
-      // Initial data
-      primerPairs: [],
-      samples: [],
-      reactionSetups: [],
+      // Initial state
+      variables: [],
       wells: emptyWells(),
-      defaultSetupId: null,
-      extraReactions: 2,
       projectMeta: { projectName: '', experimentName: '', operator: '', description: '' },
       selectedWells: [],
-      activeTab: 'primers',
+      activeTab: 'variables',
       paintMode: null,
-      seeded: false,
       history: { past: [], future: [] },
 
       // Project metadata
       setProjectMeta: (meta) =>
         set((s) => ({ projectMeta: { ...s.projectMeta, ...meta } })),
 
-      // Primer CRUD
-      addPrimerPair: (p) =>
-        set((s) => ({ primerPairs: [...s.primerPairs, { ...p, id: uuidv4() }] })),
-      updatePrimerPair: (id, p) =>
+      // Variable CRUD
+      addVariable: (name) =>
+        set((s) => ({ variables: [...s.variables, { id: uuidv4(), name, values: [] }] })),
+      updateVariable: (id, name) =>
         set((s) => ({
-          primerPairs: s.primerPairs.map((pp) => (pp.id === id ? { ...pp, ...p } : pp)),
+          variables: s.variables.map((v) => (v.id === id ? { ...v, name } : v)),
         })),
-      deletePrimerPair: (id) =>
+      deleteVariable: (id) =>
         set((s) => {
+          // Remove this variable from all well assignments
           const wells = { ...s.wells };
           for (const wellId of ALL_WELL_IDS) {
-            if (wells[wellId].primerPairId === id) {
-              wells[wellId] = { ...wells[wellId], primerPairId: null };
+            if (wellId in wells && id in wells[wellId].values) {
+              const values = { ...wells[wellId].values };
+              delete values[id];
+              wells[wellId] = { ...wells[wellId], values };
             }
           }
           return {
-            primerPairs: s.primerPairs.filter((pp) => pp.id !== id),
+            variables: s.variables.filter((v) => v.id !== id),
             wells,
           };
         }),
-      clearAllPrimers: () =>
-        set((s) => {
-          const wells = { ...s.wells };
-          for (const wellId of ALL_WELL_IDS) {
-            if (wells[wellId].primerPairId) {
-              wells[wellId] = { ...wells[wellId], primerPairId: null };
-            }
-          }
-          return { primerPairs: [], wells };
-        }),
 
-      // Sample CRUD
-      addSample: (sample) =>
-        set((s) => ({ samples: [...s.samples, { ...sample, id: uuidv4() }] })),
-      updateSample: (id, sample) =>
+      // Value CRUD
+      addValue: (variableId, label) =>
         set((s) => ({
-          samples: s.samples.map((sa) => (sa.id === id ? { ...sa, ...sample } : sa)),
-        })),
-      deleteSample: (id) =>
-        set((s) => {
-          const wells = { ...s.wells };
-          for (const wellId of ALL_WELL_IDS) {
-            if (wells[wellId].sampleId === id) {
-              wells[wellId] = { ...wells[wellId], sampleId: null };
-            }
-          }
-          return {
-            samples: s.samples.filter((sa) => sa.id !== id),
-            wells,
-          };
-        }),
-      clearAllSamples: () =>
-        set((s) => {
-          const wells = { ...s.wells };
-          for (const wellId of ALL_WELL_IDS) {
-            if (wells[wellId].sampleId) {
-              wells[wellId] = { ...wells[wellId], sampleId: null };
-            }
-          }
-          return { samples: [], wells };
-        }),
-
-      // Setup CRUD
-      addReactionSetup: (setup) =>
-        set((s) => {
-          const newSetup = { ...setup, id: uuidv4() };
-          const setups = [...s.reactionSetups, newSetup];
-          return {
-            reactionSetups: setups,
-            defaultSetupId: s.defaultSetupId ?? newSetup.id,
-          };
-        }),
-      updateReactionSetup: (id, setup) =>
-        set((s) => ({
-          reactionSetups: s.reactionSetups.map((rs) => (rs.id === id ? { ...rs, ...setup } : rs)),
-        })),
-      deleteReactionSetup: (id) =>
-        set((s) => ({
-          reactionSetups: s.reactionSetups.filter((rs) => rs.id !== id),
-          defaultSetupId: s.defaultSetupId === id ? null : s.defaultSetupId,
-        })),
-      duplicateReactionSetup: (id) =>
-        set((s) => {
-          const original = s.reactionSetups.find((rs) => rs.id === id);
-          if (!original) return s;
-          const dup: ReactionSetup = {
-            ...original,
-            id: uuidv4(),
-            name: `${original.name} (copy)`,
-            components: original.components.map((c) => ({ ...c, id: uuidv4() })),
-          };
-          return { reactionSetups: [...s.reactionSetups, dup] };
-        }),
-      toggleFavoriteSetup: (id) =>
-        set((s) => ({
-          reactionSetups: s.reactionSetups.map((rs) =>
-            rs.id === id ? { ...rs, isFavorite: !rs.isFavorite } : rs,
+          variables: s.variables.map((v) =>
+            v.id === variableId
+              ? { ...v, values: [...v.values, { id: uuidv4(), label }] }
+              : v,
           ),
         })),
+      updateValue: (variableId, valueId, label) =>
+        set((s) => ({
+          variables: s.variables.map((v) =>
+            v.id === variableId
+              ? {
+                  ...v,
+                  values: v.values.map((val: VariableValue) =>
+                    val.id === valueId ? { ...val, label } : val,
+                  ),
+                }
+              : v,
+          ),
+        })),
+      deleteValue: (variableId, valueId) =>
+        set((s) => {
+          // Remove this value from all well assignments for this variable
+          const wells = { ...s.wells };
+          for (const wellId of ALL_WELL_IDS) {
+            if (wells[wellId].values[variableId] === valueId) {
+              const values = { ...wells[wellId].values };
+              delete values[variableId];
+              wells[wellId] = { ...wells[wellId], values };
+            }
+          }
+          return {
+            variables: s.variables.map((v) =>
+              v.id === variableId
+                ? { ...v, values: v.values.filter((val: VariableValue) => val.id !== valueId) }
+                : v,
+            ),
+            wells,
+          };
+        }),
 
       // Well operations
-      assignWell: (wellId, assignment) => {
-        get().pushHistory();
-        set((s) => ({
-          wells: {
-            ...s.wells,
-            [wellId]: { ...s.wells[wellId], ...assignment },
-          },
-        }));
-      },
-      assignWells: (wellIds, assignment) => {
+      assignWells: (wellIds, variableId, valueId) => {
         get().pushHistory();
         set((s) => {
           const wells = { ...s.wells };
           for (const wid of wellIds) {
-            wells[wid] = { ...wells[wid], ...assignment };
+            wells[wid] = {
+              ...wells[wid],
+              values: { ...wells[wid].values, [variableId]: valueId },
+            };
           }
           return { wells };
         });
       },
-      clearWell: (wellId) => {
+      clearWellVariable: (wellId, variableId) => {
         get().pushHistory();
-        set((s) => ({
-          wells: {
-            ...s.wells,
-            [wellId]: { wellId, primerPairId: null, sampleId: null, setupId: null },
-          },
-        }));
+        set((s) => {
+          const values = { ...s.wells[wellId].values };
+          delete values[variableId];
+          return {
+            wells: {
+              ...s.wells,
+              [wellId]: { ...s.wells[wellId], values },
+            },
+          };
+        });
       },
       clearWells: (wellIds) => {
         get().pushHistory();
         set((s) => {
           const wells = { ...s.wells };
           for (const wid of wellIds) {
-            wells[wid] = { wellId: wid, primerPairId: null, sampleId: null, setupId: null };
+            wells[wid] = { wellId: wid, values: {} };
           }
           return { wells };
         });
@@ -265,7 +207,7 @@ export const useStore = create<AppState>()(
         set((state) => {
           const wells = { ...state.wells };
           for (const wid of wellIds) {
-            wells[wid] = { ...wells[wid], primerPairId: src.primerPairId, sampleId: src.sampleId, setupId: src.setupId };
+            wells[wid] = { ...wells[wid], values: { ...src.values } };
           }
           return { wells };
         });
@@ -280,7 +222,7 @@ export const useStore = create<AppState>()(
         set((state) => {
           const wells = { ...state.wells };
           for (const wid of wellIds) {
-            wells[wid] = { ...wells[wid], primerPairId: src.primerPairId, sampleId: src.sampleId, setupId: src.setupId };
+            wells[wid] = { ...wells[wid], values: { ...src.values } };
           }
           return { wells };
         });
@@ -302,10 +244,10 @@ export const useStore = create<AppState>()(
         set((s) => {
           if (s.selectedWells.length === 0) return { selectedWells: [wellId] };
           const last = s.selectedWells[s.selectedWells.length - 1];
-          const lastRow = ALL_WELL_IDS.indexOf(last);
-          const curRow = ALL_WELL_IDS.indexOf(wellId);
-          const start = Math.min(lastRow, curRow);
-          const end = Math.max(lastRow, curRow);
+          const lastIdx = ALL_WELL_IDS.indexOf(last);
+          const curIdx = ALL_WELL_IDS.indexOf(wellId);
+          const start = Math.min(lastIdx, curIdx);
+          const end = Math.max(lastIdx, curIdx);
           const range = ALL_WELL_IDS.slice(start, end + 1);
           const combined = new Set([...s.selectedWells, ...range]);
           return { selectedWells: [...combined] };
@@ -315,8 +257,6 @@ export const useStore = create<AppState>()(
       // UI
       setActiveTab: (tab) => set({ activeTab: tab }),
       setPaintMode: (mode) => set({ paintMode: mode }),
-      setExtraReactions: (n) => set({ extraReactions: n }),
-      setDefaultSetupId: (id) => set({ defaultSetupId: id }),
 
       // History
       pushHistory: () =>
@@ -354,40 +294,25 @@ export const useStore = create<AppState>()(
       // Project
       loadProject: (project) =>
         set({
-          primerPairs: project.primerPairs,
-          samples: project.samples,
-          reactionSetups: project.reactionSetups,
+          variables: project.variables,
           wells: project.wells,
-          defaultSetupId: project.defaultSetupId,
-          extraReactions: project.extraReactions,
           projectMeta: project.meta ?? { projectName: '', experimentName: '', operator: '', description: '' },
         }),
       getProject: (): Project => {
         const s = get();
         return {
-          name: 'qPCR Project',
           meta: s.projectMeta,
-          primerPairs: s.primerPairs,
-          samples: s.samples,
-          reactionSetups: s.reactionSetups,
+          variables: s.variables,
           wells: s.wells,
-          defaultSetupId: s.defaultSetupId,
-          extraReactions: s.extraReactions,
         };
       },
-      markSeeded: () => set({ seeded: true }),
     }),
     {
-      name: 'qpcr-planner-storage-v2',
+      name: 'plate-planner-storage-v1',
       partialize: (state) => ({
-        primerPairs: state.primerPairs,
-        samples: state.samples,
-        reactionSetups: state.reactionSetups,
+        variables: state.variables,
         wells: state.wells,
-        defaultSetupId: state.defaultSetupId,
-        extraReactions: state.extraReactions,
         projectMeta: state.projectMeta,
-        seeded: state.seeded,
       }),
     },
   ),

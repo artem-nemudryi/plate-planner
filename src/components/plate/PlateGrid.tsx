@@ -6,22 +6,19 @@ import { ContextMenu } from '../shared/ContextMenu';
 
 export function PlateGrid() {
   const wells = useStore((s) => s.wells);
-  const primers = useStore((s) => s.primerPairs);
-  const samples = useStore((s) => s.samples);
+  const variables = useStore((s) => s.variables);
   const selectedWells = useStore((s) => s.selectedWells);
   const selectWell = useStore((s) => s.selectWell);
   const selectRange = useStore((s) => s.selectRange);
-  const clearWell = useStore((s) => s.clearWell);
   const clearWells = useStore((s) => s.clearWells);
   const fillRow = useStore((s) => s.fillRow);
   const fillColumn = useStore((s) => s.fillColumn);
+  const paintMode = useStore((s) => s.paintMode);
+  const assignWells = useStore((s) => s.assignWells);
 
   const [dragStart, setDragStart] = useState<string | null>(null);
   const [dragEnd, setDragEnd] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; wellId: string } | null>(null);
-
-  // Build a primer index map for color assignment
-  const primerIndexMap = new Map(primers.map((p, i) => [p.id, i]));
 
   // Compute rectangular drag selection preview
   const dragRectWells = useMemo(() => {
@@ -31,38 +28,46 @@ export function PlateGrid() {
 
   const handleMouseDown = useCallback(
     (wellId: string, e: React.MouseEvent) => {
-      if (e.button === 2) return; // right click handled by context menu
+      if (e.button === 2) return;
+
+      if (paintMode) {
+        assignWells([wellId], paintMode.variableId, paintMode.valueId);
+        return;
+      }
 
       if (e.shiftKey) {
         selectRange(wellId);
       } else if (e.ctrlKey || e.metaKey) {
         selectWell(wellId, true);
       } else {
-        // Start drag selection
         setDragStart(wellId);
         setDragEnd(wellId);
       }
     },
-    [selectWell, selectRange],
+    [selectWell, selectRange, paintMode, assignWells],
   );
 
   const handleMouseEnter = useCallback(
     (wellId: string, e: React.MouseEvent) => {
+      if (paintMode && e.buttons === 1) {
+        assignWells([wellId], paintMode.variableId, paintMode.valueId);
+        return;
+      }
       if (dragStart && e.buttons === 1) {
         setDragEnd(wellId);
       }
     },
-    [dragStart],
+    [dragStart, paintMode, assignWells],
   );
 
   const handleMouseUp = useCallback(() => {
-    if (dragStart && dragEnd) {
+    if (!paintMode && dragStart && dragEnd) {
       const rectWells = getWellsInRect(dragStart, dragEnd);
       useStore.setState({ selectedWells: rectWells });
     }
     setDragStart(null);
     setDragEnd(null);
-  }, [dragStart, dragEnd]);
+  }, [dragStart, dragEnd, paintMode]);
 
   const handleContextMenu = useCallback(
     (wellId: string, e: React.MouseEvent) => {
@@ -72,12 +77,15 @@ export function PlateGrid() {
     [],
   );
 
+  const assignedCount = ALL_WELL_IDS.filter(
+    (id) => Object.keys(wells[id]?.values ?? {}).length > 0,
+  ).length;
 
   return (
     <div className="flex flex-col gap-1" onMouseUp={handleMouseUp}>
       {/* Column headers */}
       <div className="grid gap-0.5" style={{ gridTemplateColumns: `2rem repeat(${COLS.length}, 1fr)` }}>
-        <div /> {/* empty corner */}
+        <div />
         {COLS.map((col) => (
           <div key={col} className="text-center text-xs font-bold text-gray-500">
             {col}
@@ -92,7 +100,6 @@ export function PlateGrid() {
           className="grid gap-0.5"
           style={{ gridTemplateColumns: `2rem repeat(${COLS.length}, 1fr)` }}
         >
-          {/* Row header */}
           <div className="flex items-center justify-center text-xs font-bold text-gray-500">
             {row}
           </div>
@@ -103,11 +110,9 @@ export function PlateGrid() {
                 key={wellId}
                 wellId={wellId}
                 assignment={wells[wellId]}
-                primers={primers}
-                samples={samples}
+                variables={variables}
                 isSelected={selectedWells.includes(wellId)}
                 isInDragRect={dragRectWells.has(wellId)}
-                primerIndex={wells[wellId].primerPairId ? primerIndexMap.get(wells[wellId].primerPairId!) ?? 0 : 0}
                 onMouseDown={(e) => handleMouseDown(wellId, e)}
                 onMouseEnter={(e) => handleMouseEnter(wellId, e)}
                 onContextMenu={(e) => handleContextMenu(wellId, e)}
@@ -119,11 +124,10 @@ export function PlateGrid() {
 
       {/* Stats */}
       <div className="flex gap-4 mt-2 text-xs text-gray-500">
-        <span>
-          Assigned: {ALL_WELL_IDS.filter((id) => wells[id].primerPairId || wells[id].sampleId).length} / 96
-        </span>
-        {selectedWells.length > 0 && (
-          <span>Selected: {selectedWells.length}</span>
+        <span>Assigned: {assignedCount} / 96</span>
+        {selectedWells.length > 0 && <span>Selected: {selectedWells.length}</span>}
+        {paintMode && (
+          <span className="text-blue-600 font-medium">Paint mode active — click or drag wells</span>
         )}
       </div>
 
@@ -136,7 +140,7 @@ export function PlateGrid() {
           hasSelection={selectedWells.length > 1}
           onClose={() => setContextMenu(null)}
           onClear={() => {
-            clearWell(contextMenu.wellId);
+            clearWells([contextMenu.wellId]);
             setContextMenu(null);
           }}
           onClearSelected={() => {

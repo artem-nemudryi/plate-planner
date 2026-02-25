@@ -1,36 +1,32 @@
-import type { WellAssignment, PrimerPair, Sample } from '../../types';
-import { getColor, getBgColor } from '../../utils/colors';
+import type { WellAssignment, Variable } from '../../types';
+import { getColor } from '../../utils/colors';
 
 interface WellCellProps {
   wellId: string;
   assignment: WellAssignment;
-  primers: PrimerPair[];
-  samples: Sample[];
+  variables: Variable[];
   isSelected: boolean;
   isInDragRect: boolean;
-  primerIndex: number;
   onMouseDown: (e: React.MouseEvent) => void;
   onMouseEnter: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
 }
 
 export function WellCell({
-  wellId, assignment, primers, samples, isSelected, isInDragRect, primerIndex,
+  wellId, assignment, variables, isSelected, isInDragRect,
   onMouseDown, onMouseEnter, onContextMenu,
 }: WellCellProps) {
-  const primer = assignment.primerPairId
-    ? primers.find((p) => p.id === assignment.primerPairId)
-    : null;
-  const sample = assignment.sampleId
-    ? samples.find((s) => s.id === assignment.sampleId)
-    : null;
+  // Collect assigned strips: variable + value for each variable that has an assignment
+  const strips = variables
+    .map((v, idx) => {
+      const valueId = assignment.values[v.id];
+      if (!valueId) return null;
+      const valueLabel = v.values.find((val) => val.id === valueId)?.label ?? '';
+      return { variableId: v.id, variableIndex: idx, label: valueLabel };
+    })
+    .filter(Boolean) as { variableId: string; variableIndex: number; label: string }[];
 
-  const hasPrimer = !!primer;
-  const hasSample = !!sample;
-  const isEmpty = !hasPrimer && !hasSample;
-
-  const primerColor = primer ? getColor(primer.id, primerIndex) : undefined;
-  const primerBgColor = primer ? getBgColor(primer.id, primerIndex) : undefined;
+  const isEmpty = strips.length === 0;
 
   return (
     <div
@@ -38,33 +34,32 @@ export function WellCell({
       onMouseEnter={onMouseEnter}
       onContextMenu={onContextMenu}
       className={`
-        relative w-full aspect-square rounded-md text-[10px] leading-tight
-        flex flex-col items-center justify-center p-0.5 cursor-pointer
+        relative w-full aspect-square rounded-md text-[9px] leading-tight
+        flex flex-col cursor-pointer
         transition-all duration-100 select-none overflow-hidden
         border-2
-        ${isInDragRect ? 'ring-2 ring-blue-400 bg-blue-200/50' : ''}
+        ${isInDragRect ? 'ring-2 ring-blue-400' : ''}
         ${isSelected ? 'ring-2 ring-blue-500 ring-offset-1' : ''}
-        ${isEmpty ? 'bg-gray-50 border-gray-200 hover:bg-gray-100' : ''}
-        ${hasPrimer && !hasSample ? 'border-amber-400' : ''}
-        ${hasPrimer && hasSample ? 'border-transparent' : ''}
+        ${isEmpty ? 'bg-gray-50 border-gray-200 hover:bg-gray-100 items-center justify-center' : 'border-transparent'}
       `}
-      style={hasPrimer ? { backgroundColor: primerBgColor, borderColor: !hasSample ? '#f59e0b' : primerColor } : undefined}
     >
-      {primer && (
-        <div
-          className="font-bold truncate w-full text-center"
-          style={{ color: primerColor }}
-        >
-          {primer.name.length > 6 ? primer.name.slice(0, 6) : primer.name}
-        </div>
-      )}
-      {sample && (
-        <div className="text-gray-600 truncate w-full text-center">
-          {sample.name.length > 7 ? sample.name.slice(0, 7) : sample.name}
-        </div>
-      )}
-      {isEmpty && (
+      {isEmpty ? (
         <span className="text-gray-300">{wellId}</span>
+      ) : (
+        strips.map((strip) => (
+          <div
+            key={strip.variableId}
+            className="flex items-center justify-center w-full overflow-hidden px-0.5"
+            style={{
+              height: `${100 / strips.length}%`,
+              backgroundColor: getColor(strip.variableId, strip.variableIndex),
+            }}
+          >
+            <span className="text-white font-medium truncate text-[8px] leading-none">
+              {strip.label}
+            </span>
+          </div>
+        ))
       )}
     </div>
   );

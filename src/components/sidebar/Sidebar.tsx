@@ -1,15 +1,11 @@
 import { useStore, type SidebarTab } from '../../store';
-import { PrimersPanel } from './PrimersPanel';
-import { SamplesPanel } from './SamplesPanel';
-import { SetupsPanel } from './SetupsPanel';
-import { CalculatePanel } from './CalculatePanel';
+import { VariablesPanel } from './VariablesPanel';
+import { DilutionPanel } from './DilutionPanel';
 import { ExportPanel } from './ExportPanel';
 
 const TABS: { id: SidebarTab; label: string }[] = [
-  { id: 'primers', label: 'Primers' },
-  { id: 'samples', label: 'Samples' },
-  { id: 'setups', label: 'Setups' },
-  { id: 'calculate', label: 'Calculate' },
+  { id: 'variables', label: 'Variables' },
+  { id: 'dilution', label: 'Dilution' },
   { id: 'export', label: 'Export' },
 ];
 
@@ -38,10 +34,8 @@ export function Sidebar() {
 
       {/* Panel content */}
       <div className="flex-1 overflow-y-auto p-3">
-        {activeTab === 'primers' && <PrimersPanel />}
-        {activeTab === 'samples' && <SamplesPanel />}
-        {activeTab === 'setups' && <SetupsPanel />}
-        {activeTab === 'calculate' && <CalculatePanel />}
+        {activeTab === 'variables' && <VariablesPanel />}
+        {activeTab === 'dilution' && <DilutionPanel />}
         {activeTab === 'export' && <ExportPanel />}
       </div>
     </div>
